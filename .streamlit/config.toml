@@ -1,0 +1,6 @@
+[theme]
+primaryColor = "#0070cc"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

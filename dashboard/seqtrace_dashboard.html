@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SeqTrace — DSI Reuse Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap');
+
+  /* ── DARK THEME (default) ── */
+  :root {
+    --bg:        #080c10;
+    --surface:   #0d1318;
+    --border:    #1a2530;
+    --accent1:   #00e5a0;
+    --accent2:   #0096ff;
+    --accent3:   #ff6b35;
+    --accent4:   #c77dff;
+    --text:      #e0eaf4;
+    --muted:     #4a6275;
+    --gap:       18px;
+    --grid-line: rgba(0,229,160,.03);
+    --tooltip-bg:#111b24;
+  }
+
+  /* ── LIGHT THEME ── */
+  [data-theme="light"] {
+    --bg:        #f0f4f8;
+    --surface:   #ffffff;
+    --border:    #d0dce8;
+    --accent1:   #00a870;
+    --accent2:   #0070cc;
+    --accent3:   #e05520;
+    --accent4:   #8b44d4;
+    --text:      #1a2535;
+    --muted:     #6b7e94;
+    --grid-line: rgba(0,100,180,.04);
+    --tooltip-bg:#ffffff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+    transition: background .3s, color .3s;
+  }
+
+  /* subtle grid bg */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── THEME TOGGLE BUTTON ── */
+  .theme-toggle {
+    position: fixed;
+    top: 18px; right: 20px;
+    z-index: 100;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 30px;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-family: 'Space Mono', monospace;
+    font-size: .65rem;
+    color: var(--muted);
+    display: flex; align-items: center; gap: 7px;
+    transition: border-color .2s, background .3s, color .2s;
+    box-shadow: 0 2px 8px rgba(0,0,0,.12);
+  }
+  .theme-toggle:hover { border-color: var(--accent1); color: var(--text); }
+  .toggle-icon { font-size: .9rem; }
+
+  .wrapper { position: relative; z-index: 1; max-width: 1300px; margin: 0 auto; padding: 32px 24px 60px; }
+
+  /* ── HEADER ── */
+  header { margin-bottom: 40px; }
+  .logo-row { display: flex; align-items: baseline; gap: 14px; margin-bottom: 6px; }
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 2.6rem;
+    letter-spacing: -1px;
+    background: linear-gradient(135deg, var(--accent1) 0%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+  }
+  .version {
+    font-size: .7rem;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 2px 8px;
+    border-radius: 20px;
+  }
+  .tagline { font-size: .78rem; color: var(--muted); letter-spacing: .05em; }
+  .tagline span { color: var(--accent1); }
+
+  /* ── STAT CARDS ── */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: var(--gap);
+    margin-bottom: 28px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 16px 14px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color .2s;
+  }
+  .stat-card:hover { border-color: var(--accent1); }
+  .stat-card::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .stat-card.c1::after { background: var(--accent1); }
+  .stat-card.c2::after { background: var(--accent2); }
+  .stat-card.c3::after { background: var(--accent3); }
+  .stat-card.c4::after { background: var(--accent4); }
+  .stat-card.c5::after { background: #f9c846; }
+  .stat-card.c6::after { background: var(--accent1); }
+
+  .stat-num {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 2rem;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .stat-card.c1 .stat-num { color: var(--accent1); }
+  .stat-card.c2 .stat-num { color: var(--accent2); }
+  .stat-card.c3 .stat-num { color: var(--accent3); }
+  .stat-card.c4 .stat-num { color: var(--accent4); }
+  .stat-card.c5 .stat-num { color: #f9c846; }
+  .stat-card.c6 .stat-num { color: var(--accent1); }
+
+  .stat-label { font-size: .65rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+
+  /* ── TRACEABILITY BAR ── */
+  .trace-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px 24px;
+    margin-bottom: 28px;
+  }
+  .section-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: .8rem;
+    text-transform: uppercase;
+    letter-spacing: .15em;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .trace-bar-wrap { display: flex; height: 28px; border-radius: 6px; overflow: hidden; gap: 2px; margin-bottom: 12px; }
+  .trace-seg {
+    height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: .62rem; font-weight: 700; letter-spacing: .05em;
+    transition: opacity .2s;
+  }
+  .trace-seg:hover { opacity: .85; }
+  .trace-legend { display: flex; gap: 20px; flex-wrap: wrap; }
+  .tl-item { display: flex; align-items: center; gap: 7px; font-size: .68rem; color: var(--muted); }
+  .tl-dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+
+  /* ── GRID LAYOUT ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-bottom: var(--gap); }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--gap); margin-bottom: var(--gap); }
+  @media(max-width:900px) { .grid-2,.grid-3 { grid-template-columns: 1fr; } }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px 20px 16px;
+  }
+  .chart-card.full { grid-column: 1 / -1; }
+
+  /* ── D3 CHART STYLES ── */
+  .axis text { fill: var(--muted); font-size: 10px; font-family: 'Space Mono', monospace; }
+  .axis path, .axis line { stroke: var(--border); }
+  .grid line { stroke: var(--border); stroke-opacity: .5; }
+  .grid path { stroke: none; }
+  .bar { transition: opacity .15s; cursor: default; }
+  .bar:hover { opacity: .75; }
+  .tooltip {
+    position: fixed;
+    background: var(--tooltip-bg);
+    border: 1px solid var(--accent1);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: .7rem;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .15s;
+    z-index: 999;
+    max-width: 220px;
+    line-height: 1.5;
+  }
+  .tooltip strong { color: var(--accent1); display: block; margin-bottom: 2px; }
+
+  /* ── BAR LIST (horizontal) ── */
+  .bar-list { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+  .bar-list li { display: flex; flex-direction: column; gap: 3px; }
+  .bar-list .lbl { font-size: .65rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-list .lbl em { color: var(--text); font-style: italic; }
+  .bar-list .bar-row { display: flex; align-items: center; gap: 8px; }
+  .bar-list .hbar {
+    height: 8px; border-radius: 4px;
+    transition: width .6s cubic-bezier(.22,1,.36,1);
+  }
+  .bar-list .val { font-size: .65rem; color: var(--muted); min-width: 24px; }
+
+  /* ── DONUT ── */
+  .donut-wrap { display: flex; align-items: center; justify-content: center; gap: 24px; flex-wrap: wrap; }
+  .donut-legend { display: flex; flex-direction: column; gap: 8px; }
+  .dl-item { display: flex; align-items: center; gap: 8px; font-size: .68rem; }
+  .dl-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .dl-label { color: var(--muted); }
+  .dl-val { color: var(--text); font-weight: 700; margin-left: auto; padding-left: 12px; }
+
+  /* ── FOOTER ── */
+  footer {
+    margin-top: 48px;
+    border-top: 1px solid var(--border);
+    padding-top: 20px;
+    font-size: .65rem;
+    color: var(--muted);
+    display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between;
+  }
+  footer a { color: var(--accent2); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px; padding: 2px 8px;
+    font-size: .6rem; color: var(--muted);
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent1); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+</style>
+</head>
+<body>
+<button class="theme-toggle" onclick="toggleTheme()" id="themeBtn">
+  <span class="toggle-icon">🌙</span><span id="themeLabel">Light mode</span>
+</button>
+<div class="wrapper">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo-row">
+      <span class="logo">SeqTrace</span>
+      <span class="version">v0.1-alpha</span>
+      <span class="badge"><span class="dot"></span>ENA · NCBI · EuropePMC</span>
+    </div>
+    <p class="tagline">Tracking downstream reuse of <span>Digital Sequence Information (DSI)</span> across literature & patents · Japanese plant biodiversity sequences · <span>1999–2018</span></p>
+  </header>
+
+  <!-- STAT CARDS -->
+  <div class="stats-row">
+    <div class="stat-card c1"><div class="stat-num">500</div><div class="stat-label">Plant Sequences</div></div>
+    <div class="stat-card c2"><div class="stat-num">299</div><div class="stat-label">Unique Organisms</div></div>
+    <div class="stat-card c3"><div class="stat-num">134</div><div class="stat-label">Patents Found</div></div>
+    <div class="stat-card c4"><div class="stat-num">5</div><div class="stat-label">Patent Offices</div></div>
+    <div class="stat-card c5"><div class="stat-num">135</div><div class="stat-label">Paper Links</div></div>
+    <div class="stat-card c6"><div class="stat-num">45.6%</div><div class="stat-label">Traceable</div></div>
+  </div>
+
+  <!-- TRACEABILITY -->
+  <div class="trace-section">
+    <div class="section-title">DSI Traceability Breakdown — 500 sequences (all processed)</div>
+    <div class="trace-bar-wrap" id="traceBar"></div>
+    <div class="trace-legend">
+      <div class="tl-item"><div class="tl-dot" style="background:#00e5a0"></div>Patents only (18.6%)</div>
+      <div class="tl-item"><div class="tl-dot" style="background:#0096ff"></div>Papers only (23.0%)</div>
+      <div class="tl-item"><div class="tl-dot" style="background:#c77dff"></div>Both patents + papers (4.0%)</div>
+      <div class="tl-item"><div class="tl-dot" style="background:#94a8b8"></div>No traceable link (54.4%)</div>
+    </div>
+  </div>
+
+  <!-- ROW 1: submissions over time + country -->
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="section-title">Sequence Submissions Over Time (1999–2018)</div>
+      <svg id="chartYear"></svg>
+    </div>
+    <div class="chart-card">
+      <div class="section-title">Submission Countries</div>
+      <svg id="chartCountry"></svg>
+    </div>
+  </div>
+
+  <!-- ROW 2: top organisms + patent offices donut -->
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="section-title">Top Organisms by Sequence Count</div>
+      <ul class="bar-list" id="orgList"></ul>
+    </div>
+    <div class="chart-card">
+      <div class="section-title">Patents by Office</div>
+      <div class="donut-wrap">
+        <svg id="donutPatents"></svg>
+        <div class="donut-legend" id="donutLegend"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROW 3: top patented organisms + papers by year -->
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="section-title">Most Patented Organisms</div>
+      <ul class="bar-list" id="patentList"></ul>
+    </div>
+    <div class="chart-card">
+      <div class="section-title">Literature Links by Publication Year</div>
+      <svg id="chartPapersYear"></svg>
+    </div>
+  </div>
+
+  <!-- ROW 4: top journals -->
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="section-title">Top Journals Citing Sequences</div>
+      <ul class="bar-list" id="journalList"></ul>
+    </div>
+    <div class="chart-card">
+      <div class="section-title">Key Findings</div>
+      <div style="display:flex;flex-direction:column;gap:14px;padding-top:4px">
+        <div style="border-left:3px solid var(--accent1);padding-left:14px">
+          <div style="font-family:Syne,sans-serif;font-weight:700;font-size:.9rem;color:var(--accent1);margin-bottom:4px">45.6% traceable</div>
+          <div style="font-size:.68rem;color:var(--muted);line-height:1.6">228 of 500 sequences have at least one recoverable link — 23% via literature, 18.6% via patents only, 4% via both.</div>
+        </div>
+        <div style="border-left:3px solid var(--accent3);padding-left:14px">
+          <div style="font-family:Syne,sans-serif;font-weight:700;font-size:.9rem;color:var(--accent3);margin-bottom:4px">Japan dominates</div>
+          <div style="font-size:.68rem;color:var(--muted);line-height:1.6">93 of 500 sequences originate from Japan — reflecting rich Japanese plant biodiversity research covering mosses, ferns, mangroves, and alpine flora.</div>
+        </div>
+        <div style="border-left:3px solid var(--accent2);padding-left:14px">
+          <div style="font-family:Syne,sans-serif;font-weight:700;font-size:.9rem;color:var(--accent2);margin-bottom:4px">US leads patents</div>
+          <div style="font-size:.68rem;color:var(--muted);line-height:1.6">USPTO accounts for 32 of 134 patents. Lathyrus oleraceus (grass pea) is the most patented organism with 14 patents — a globally important food security crop.</div>
+        </div>
+        <div style="border-left:3px solid var(--accent4);padding-left:14px">
+          <div style="font-family:Syne,sans-serif;font-weight:700;font-size:.9rem;color:var(--accent4);margin-bottom:4px">54.4% gap remains</div>
+          <div style="font-size:.68rem;color:var(--muted);line-height:1.6">272 of 500 sequences have no traceable downstream link — illustrating why robust DSI tracking infrastructure is urgently needed even for well-documented biodiversity collections.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div>SeqTrace · Built for IPK Gatersleben   · DSI for Thesis Application   · Data: ENA, NCBI Entrez, EuropePMC<br>
+    By Kinnari Zala, M.Sc. Life Science Informatics, DIT, Germany. 
+    </div>
+    <div style="display:flex;gap:12px">
+      <a href="https://wildsi.ipk-gatersleben.de" target="_blank">WiLDSI Portal ↗</a>
+      <a href="https://www.dsiscientificnetwork.org" target="_blank">DSI Network ↗</a>
+      <a href="https://github.com/Kin-zala" target="_blank">GitHub ↗</a>
+    </div>
+  </footer>
+
+</div>
+
+<!-- TOOLTIP -->
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ── DATA ──────────────────────────────────────
+const DATA = {
+  by_year: [
+    {year:'1996',count:1},{year:'1998',count:1},{year:'2001',count:1},
+    {year:'2002',count:5},{year:'2003',count:3},{year:'2004',count:5},
+    {year:'2005',count:7},{year:'2006',count:8},{year:'2007',count:8},
+    {year:'2008',count:7},{year:'2009',count:7},{year:'2010',count:2},
+    {year:'2011',count:3},{year:'2013',count:3},{year:'2016',count:2},
+    {year:'2017',count:1},{year:'2018',count:1},{year:'2022',count:1}
+  ],
+  top_organisms: [
+    {scientific_name:'Cryptomeria japonica',count:28},
+    {scientific_name:'Rhizophora mucronata',count:18},
+    {scientific_name:'Oryza sativa Indica Group',count:17},
+    {scientific_name:'Rhizophora apiculata',count:16},
+    {scientific_name:'Fragaria x ananassa',count:9},
+    {scientific_name:'Limonium wrightii',count:8},
+    {scientific_name:'Trillium camschatcense',count:7},
+    {scientific_name:'Isodon longitubus',count:7},
+    {scientific_name:'Fagus crenata',count:7},
+    {scientific_name:'Rubroshorea curtisii',count:6}
+  ],
+  countries: [
+    {country:'Japan',count:301},{country:'Thailand',count:43},
+    {country:'Malaysia',count:42},{country:'China',count:37},
+    {country:'Indonesia',count:15},{country:'USA',count:10},
+    {country:'Taiwan',count:8},{country:'South Korea',count:5},
+    {country:'Russia',count:5},{country:'India',count:5}
+  ],
+  patent_offices: [
+    {patent_office:'US',patents:32},{patent_office:'JP',patents:30},
+    {patent_office:'WO',patents:29},{patent_office:'EP',patents:23},{patent_office:'KR',patents:20}
+  ],
+  top_patented: [
+    {scientific_name:'Lathyrus oleraceus',patents:14},
+    {scientific_name:'Bruguiera gymnorhiza',patents:12},
+    {scientific_name:'Gentiana triflora',patents:9},
+    {scientific_name:'Ananas comosus',patents:9},
+    {scientific_name:'Chlamydomonas reinhardtii',patents:8},
+    {scientific_name:'Pyrus communis',patents:7},
+    {scientific_name:'Nicotiana tabacum',patents:7},
+    {scientific_name:'Setaria italica',patents:6},
+    {scientific_name:'Oryza sativa Indica Group',patents:6},
+    {scientific_name:'Vigna angularis',patents:5}
+  ],
+  papers_year: [
+    {pub_year:1996,papers:1},{pub_year:1998,papers:1},{pub_year:2001,papers:1},
+    {pub_year:2002,papers:5},{pub_year:2003,papers:3},{pub_year:2004,papers:5},
+    {pub_year:2005,papers:7},{pub_year:2006,papers:8},{pub_year:2007,papers:8},
+    {pub_year:2008,papers:7},{pub_year:2009,papers:7},{pub_year:2010,papers:2},
+    {pub_year:2011,papers:3},{pub_year:2013,papers:3},{pub_year:2016,papers:2},
+    {pub_year:2017,papers:1},{pub_year:2018,papers:1},{pub_year:2022,papers:1}
+  ],
+  top_journals: [
+    {journal:'Molecular Phylogenetics / Evolution',papers:12},
+    {journal:'Plant Molecular Biology',papers:9},
+    {journal:'Aquatic Botany / Marine Biology',papers:8},
+    {journal:'Genetic Resources / Crop Science',papers:7}
+  ]
+};
+
+// ── TOOLTIP ──────────────────────────────────
+const tip = document.getElementById('tooltip');
+function showTip(e, html) {
+  tip.innerHTML = html;
+  tip.style.opacity = 1;
+  tip.style.left = (e.clientX + 14) + 'px';
+  tip.style.top  = (e.clientY - 10) + 'px';
+}
+function hideTip() { tip.style.opacity = 0; }
+
+// ── TRACEABILITY BAR ─────────────────────────
+(function() {
+  const segs = [
+    {pct:18.6, color:'#00e5a0', label:'Patents only'},
+    {pct:4.0,  color:'#c77dff', label:'Both'},
+    {pct:23.0, color:'#0096ff', label:'Papers only'},
+    {pct:54.4, color:'#94a8b8', label:'No link'}
+  ];
+  const wrap = document.getElementById('traceBar');
+  segs.forEach(s => {
+    const div = document.createElement('div');
+    div.className = 'trace-seg';
+    div.style.cssText = `width:${s.pct}%;background:${s.color};color:${s.color==='#1a2530'?'#4a6275':'#080c10'}`;
+    div.textContent = s.pct > 5 ? s.pct + '%' : '';
+    div.title = `${s.label}: ${s.pct}%`;
+    wrap.appendChild(div);
+  });
+})();
+
+// ── HELPER: D3 bar chart ──────────────────────
+function barChart(svgId, data, xKey, yKey, color, W, H) {
+  const margin = {top:10, right:16, bottom:36, left:36};
+  const w = W - margin.left - margin.right;
+  const h = H - margin.top  - margin.bottom;
+
+  const svg = d3.select('#' + svgId)
+    .attr('width', W).attr('height', H);
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  const x = d3.scaleBand().domain(data.map(d=>d[xKey])).range([0,w]).padding(.25);
+  const y = d3.scaleLinear().domain([0, d3.max(data, d=>d[yKey])*1.12]).range([h,0]);
+
+  // grid
+  g.append('g').attr('class','grid')
+    .call(d3.axisLeft(y).tickSize(-w).tickFormat('').ticks(5));
+
+  // bars
+  g.selectAll('.bar').data(data).join('rect')
+    .attr('class','bar')
+    .attr('x', d => x(d[xKey]))
+    .attr('width', x.bandwidth())
+    .attr('y', d => y(d[yKey]))
+    .attr('height', d => h - y(d[yKey]))
+    .attr('fill', typeof color === 'function' ? color : color)
+    .attr('rx', 3)
+    .on('mousemove', (e,d) => showTip(e, `<strong>${d[xKey]}</strong>${d[yKey]}`))
+    .on('mouseleave', hideTip);
+
+  // axes
+  g.append('g').attr('class','axis').attr('transform',`translate(0,${h})`).call(d3.axisBottom(x).tickSize(0));
+  g.append('g').attr('class','axis').call(d3.axisLeft(y).ticks(5).tickSize(0).tickPadding(6));
+}
+
+// ── YEAR CHART ───────────────────────────────
+barChart('chartYear', DATA.by_year, 'year', 'count',
+  (d,i) => d3.interpolateRgb('#0096ff','#00e5a0')(i/8), 480, 200);
+
+// ── COUNTRY CHART ────────────────────────────
+(function() {
+  const W = 480, H = 200;
+  const margin = {top:10, right:16, bottom:50, left:36};
+  const w = W-margin.left-margin.right, h = H-margin.top-margin.bottom;
+  const data = DATA.countries;
+
+  const svg = d3.select('#chartCountry').attr('width',W).attr('height',H);
+  const g = svg.append('g').attr('transform',`translate(${margin.left},${margin.top})`);
+
+  const x = d3.scaleBand().domain(data.map(d=>d.country)).range([0,w]).padding(.25);
+  const y = d3.scaleLinear().domain([0,d3.max(data, d=>d.count)*1.12]).range([h,0]);
+
+  g.append('g').attr('class','grid').call(d3.axisLeft(y).tickSize(-w).tickFormat('').ticks(5));
+
+  g.selectAll('.bar').data(data).join('rect')
+    .attr('class','bar').attr('rx',3)
+    .attr('x',d=>x(d.country)).attr('width',x.bandwidth())
+    .attr('y',d=>y(d.count)).attr('height',d=>h-y(d.count))
+    .attr('fill','#ff6b35')
+    .on('mousemove',(e,d)=>showTip(e,`<strong>${d.country}</strong>${d.count} sequences`))
+    .on('mouseleave',hideTip);
+
+  g.append('g').attr('class','axis').attr('transform',`translate(0,${h})`)
+    .call(d3.axisBottom(x).tickSize(0))
+    .selectAll('text').attr('transform','rotate(-35)').attr('text-anchor','end').attr('dy','0.5em');
+  g.append('g').attr('class','axis').call(d3.axisLeft(y).ticks(5).tickSize(0).tickPadding(6));
+})();
+
+// ── ORGANISM BAR LIST ────────────────────────
+(function() {
+  const max = DATA.top_organisms[0].count;
+  const ul = document.getElementById('orgList');
+  DATA.top_organisms.forEach(d => {
+    const pct = (d.count/max)*100;
+    ul.innerHTML += `
+      <li>
+        <div class="lbl"><em>${d.scientific_name}</em></div>
+        <div class="bar-row">
+          <div class="hbar" style="width:${pct}%;background:linear-gradient(90deg,#00e5a0,#0096ff);max-width:calc(100% - 36px)"></div>
+          <div class="val">${d.count}</div>
+        </div>
+      </li>`;
+  });
+})();
+
+// ── DONUT CHART ──────────────────────────────
+(function() {
+  const W = 160, H = 160, R = 68;
+  const colors = ['#ff6b35','#0096ff','#c77dff','#f9c846','#00e5a0'];
+  const data = DATA.patent_offices;
+  const total = d3.sum(data, d=>d.patents);
+
+  const svg = d3.select('#donutPatents').attr('width',W).attr('height',H);
+  const g = svg.append('g').attr('transform',`translate(${W/2},${H/2})`);
+
+  const pie = d3.pie().value(d=>d.patents).sort(null);
+  const arc = d3.arc().innerRadius(R*.55).outerRadius(R);
+  const arcHover = d3.arc().innerRadius(R*.55).outerRadius(R+5);
+
+  g.selectAll('path').data(pie(data)).join('path')
+    .attr('d', arc)
+    .attr('fill', (d,i) => colors[i])
+    .attr('stroke', '#080c10').attr('stroke-width', 2)
+    .on('mousemove', (e,d) => showTip(e,`<strong>${d.data.patent_office}</strong>${d.data.patents} patents`))
+    .on('mouseleave', hideTip)
+    .transition().duration(800).attrTween('d', function(d) {
+      const i = d3.interpolate({startAngle:0,endAngle:0}, d);
+      return t => arc(i(t));
+    });
+
+  // center text
+  g.append('text').attr('text-anchor','middle').attr('dy','-.1em')
+    .style('font-family','Syne,sans-serif').style('font-weight','800').style('font-size','1.4rem').style('fill','#e0eaf4')
+    .text('134');
+  g.append('text').attr('text-anchor','middle').attr('dy','1.2em')
+    .style('font-size','.55rem').style('fill','#4a6275').style('font-family','Space Mono,monospace')
+    .text('PATENTS');
+
+  // legend
+  const leg = document.getElementById('donutLegend');
+  const labels = {JP:'Japan',EP:'Europe',KR:'Korea',WO:'WIPO Intl',US:'USA'};
+  data.forEach((d,i) => {
+    leg.innerHTML += `
+      <div class="dl-item">
+        <div class="dl-dot" style="background:${colors[i]}"></div>
+        <div class="dl-label">${labels[d.patent_office]||d.patent_office}</div>
+        <div class="dl-val">${d.patents}</div>
+      </div>`;
+  });
+})();
+
+// ── PATENT BAR LIST ──────────────────────────
+(function() {
+  const max = DATA.top_patented[0].patents;
+  const ul = document.getElementById('patentList');
+  DATA.top_patented.forEach(d => {
+    const pct = (d.patents/max)*100;
+    ul.innerHTML += `
+      <li>
+        <div class="lbl"><em>${d.scientific_name}</em></div>
+        <div class="bar-row">
+          <div class="hbar" style="width:${pct}%;background:linear-gradient(90deg,#c77dff,#ff6b35);max-width:calc(100% - 36px)"></div>
+          <div class="val">${d.patents}</div>
+        </div>
+      </li>`;
+  });
+})();
+
+// ── PAPERS BY YEAR CHART ──────────────────────
+barChart('chartPapersYear', DATA.papers_year, 'pub_year', 'papers', '#c77dff', 480, 200);
+
+// ── JOURNALS BAR LIST ────────────────────────
+(function() {
+  const max = DATA.top_journals[0].papers;
+  const ul = document.getElementById('journalList');
+  DATA.top_journals.forEach(d => {
+    const pct = (d.papers/max)*100;
+    ul.innerHTML += `
+      <li>
+        <div class="lbl">${d.journal}</div>
+        <div class="bar-row">
+          <div class="hbar" style="width:${pct}%;background:linear-gradient(90deg,#0096ff,#c77dff);max-width:calc(100% - 36px)"></div>
+          <div class="val">${d.papers}</div>
+        </div>
+      </li>`;
+  });
+})();
+// ── THEME TOGGLE ─────────────────────────────
+function toggleTheme() {
+  const html = document.documentElement;
+  const btn  = document.getElementById('themeBtn');
+  const lbl  = document.getElementById('themeLabel');
+  const icon = btn.querySelector('.toggle-icon');
+  if (html.getAttribute('data-theme') === 'light') {
+    html.removeAttribute('data-theme');
+    icon.textContent = '🌙';
+    lbl.textContent  = 'Light mode';
+  } else {
+    html.setAttribute('data-theme', 'light');
+    icon.textContent = '☀️';
+    lbl.textContent  = 'Dark mode';
+  }
+  // Update D3 axis colors to match new theme
+  const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+  const border = getComputedStyle(document.documentElement).getPropertyValue('--border').trim();
+  d3.selectAll('.axis text').style('fill', muted);
+  d3.selectAll('.axis path, .axis line').style('stroke', border);
+  d3.selectAll('.grid line').style('stroke', border);
+}
+
+</script>
+</body>
+</html>
