@@ -2,7 +2,7 @@
 
 A bioinformatics tool that tracks the downstream journey of plant DNA sequences — from their original submission in public databases, through scientific literature and patents worldwide.
 
-Built as a prototype for **IPK Gatersleben Thesis Appication - Topic **: *"Analyse downstream reuse of Digital Sequence Information (DSI) in literature, patents, and databases."*
+Built as a prototype for **IPK Gatersleben Thesis Appication - Topic**: *"Analyse downstream reuse of Digital Sequence Information (DSI) in literature, patents, and databases."*
 
 ---
 
